@@ -55,7 +55,7 @@ jobs:
 
       # 8. Subir reportes como artefactos
       - name: Upload reports
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v
         with:
           name: reports
           path: |
