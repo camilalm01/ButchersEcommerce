@@ -42,22 +42,60 @@ jobs:
         run: mvn clean verify
 
       # 5. Checkstyle
+      - name: Detect Checkstyle config
+        id: checkstyle_config
+        working-directory: backend/${{ matrix.service }}
+        run: |
+          if [ -f checkstyle.xml ] || [ -f config/checkstyle/checkstyle.xml ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Checkstyle: no checkstyle.xml found in service."
+          fi
+
       - name: Run Checkstyle
+        if: steps.checkstyle_config.outputs.enabled == 'true'
         working-directory: backend/${{ matrix.service }}
         run: mvn checkstyle:check
 
       # 6. SpotBugs
+      - name: Detect SpotBugs config
+        id: spotbugs_config
+        working-directory: backend/${{ matrix.service }}
+        run: |
+          if grep -Eq '<artifactId>spotbugs-maven-plugin</artifactId>|<groupId>com\.github\.spotbugs</groupId>' pom.xml; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping SpotBugs: plugin not configured in pom.xml."
+          fi
+
       - name: Run SpotBugs
+        if: steps.spotbugs_config.outputs.enabled == 'true'
         working-directory: backend/${{ matrix.service }}
         run: mvn spotbugs:check
 
       # 7. SonarCloud Scan
+      - name: Detect SonarCloud token
+        id: sonar_token
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "${SONAR_TOKEN}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping SonarCloud: SONAR_TOKEN is not configured for this run."
+          fi
+
       - name: SonarCloud Scan
+        if: steps.sonar_token.outputs.enabled == 'true'
         uses: SonarSource/sonarcloud-github-action@v2
         with:
-          projectKey: camilalm01_ButchersEcommerce${{ matrix.service }}  # ProjectKey distinto por microservicio
-          organization: camilalm01
           projectBaseDir: backend/${{ matrix.service }}
+          args: >
+            -Dsonar.projectKey=camilalm01_ButchersEcommerce${{ matrix.service }}
+            -Dsonar.organization=camilalm01
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
