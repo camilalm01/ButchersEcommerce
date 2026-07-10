@@ -1,0 +1,64 @@
+# .github/workflows/ci.yml
+name: Java CI + SonarCloud
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      # 1. Clonar repo
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      # 2. Configurar JDK 21
+      - name: Set up JDK 21
+        uses: actions/setup-java@v3
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # 3. Cachear dependencias Maven
+      - name: Cache Maven packages
+        uses: actions/cache@v3
+        with:
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+
+      # 4. Build y tests
+      - name: Build with Maven
+        run: mvn clean verify
+
+      # 5. Checkstyle
+      - name: Run Checkstyle
+        run: mvn checkstyle:check
+
+      # 6. SpotBugs
+      - name: Run SpotBugs
+        run: mvn spotbugs:check
+
+      # 7. SonarCloud Scan
+      - name: SonarCloud Scan
+        uses: SonarSource/sonarcloud-github-action@v2
+        with:
+          projectKey: camilalm01_ButchersEcommerce       # Cambia por tu projectKey de SonarCloud
+          organization: camilalm01    # Cambia por tu org de SonarCloud
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      # 8. Subir reportes como artefactos
+      - name: Upload reports
+        uses: actions/upload-artifact@v3
+        with:
+          name: reports
+          path: |
+            target/surefire-reports/
+            target/checkstyle-result.xml
+            target/spotbugsXml.xml
