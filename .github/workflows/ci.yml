@@ -1,5 +1,5 @@
-# .github/workflows/ci.yml
-name: Java CI + SonarCloud
+# .github/workflows/ci-backend-matrix.yml
+name: CI Backend Microservices + SonarCloud
 
 on:
   push:
@@ -10,10 +10,14 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [auth-service]
+    name: Build & Analyze ${{ matrix.service }}
 
     steps:
       # 1. Clonar repo
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v3
 
       # 2. Configurar JDK 21
@@ -25,40 +29,45 @@ jobs:
 
       # 3. Cachear dependencias Maven
       - name: Cache Maven packages
-        uses: actions/cache@v3
+        uses: actions/cache@v4
         with:
           path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          key: ${{ runner.os }}-maven-${{ hashFiles('backend/${{ matrix.service }}/pom.xml') }}
           restore-keys: |
             ${{ runner.os }}-maven-
 
-      # 4. Build y tests
+      # 4. Compilar y ejecutar tests
       - name: Build with Maven
+        working-directory: backend/${{ matrix.service }}
         run: mvn clean verify
 
       # 5. Checkstyle
       - name: Run Checkstyle
+        working-directory: backend/${{ matrix.service }}
         run: mvn checkstyle:check
 
       # 6. SpotBugs
       - name: Run SpotBugs
+        working-directory: backend/${{ matrix.service }}
         run: mvn spotbugs:check
 
       # 7. SonarCloud Scan
       - name: SonarCloud Scan
         uses: SonarSource/sonarcloud-github-action@v2
         with:
-          projectKey: camilalm01_ButchersEcommerce       
-          organization: camilalm01    
+          projectKey: camilalm01_ButchersEcommerce${{ matrix.service }}  # ProjectKey distinto por microservicio
+          organization: camilalm01
+          projectBaseDir: backend/${{ matrix.service }}
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      # 8. Subir reportes como artefactos
-      - name: Upload reports
+      # 8. Subir reportes y JAR como artefactos
+      - name: Upload reports and JAR
         uses: actions/upload-artifact@v4
         with:
-          name: reports
+          name: ${{ matrix.service }}-artifacts
           path: |
-            target/surefire-reports/
-            target/checkstyle-result.xml
-            target/spotbugsXml.xml
+            backend/${{ matrix.service }}/target/*.jar
+            backend/${{ matrix.service }}/target/surefire-reports/
+            backend/${{ matrix.service }}/target/checkstyle-result.xml
+            backend/${{ matrix.service }}/target/spotbugsXml.xml
