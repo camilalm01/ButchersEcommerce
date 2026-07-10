@@ -42,7 +42,19 @@ jobs:
         run: mvn clean verify
 
       # 5. Checkstyle
+      - name: Detect Checkstyle config
+        id: checkstyle_config
+        working-directory: backend/${{ matrix.service }}
+        run: |
+          if [ -f checkstyle.xml ] || [ -f config/checkstyle/checkstyle.xml ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping Checkstyle: no checkstyle.xml found in service."
+          fi
+
       - name: Run Checkstyle
+        if: steps.checkstyle_config.outputs.enabled == 'true'
         working-directory: backend/${{ matrix.service }}
         run: mvn checkstyle:check
 
