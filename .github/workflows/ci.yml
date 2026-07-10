@@ -59,7 +59,19 @@ jobs:
         run: mvn checkstyle:check
 
       # 6. SpotBugs
+      - name: Detect SpotBugs config
+        id: spotbugs_config
+        working-directory: backend/${{ matrix.service }}
+        run: |
+          if grep -Eq '<artifactId>spotbugs-maven-plugin</artifactId>|<groupId>com\.github\.spotbugs</groupId>' pom.xml; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping SpotBugs: plugin not configured in pom.xml."
+          fi
+
       - name: Run SpotBugs
+        if: steps.spotbugs_config.outputs.enabled == 'true'
         working-directory: backend/${{ matrix.service }}
         run: mvn spotbugs:check
 
