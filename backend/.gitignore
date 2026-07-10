@@ -1,0 +1,13 @@
+# Secrets
+.env
+*.env
+
+# Maven
+target/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
