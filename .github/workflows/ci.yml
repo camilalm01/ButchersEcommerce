@@ -48,14 +48,14 @@ jobs:
       - name: SonarCloud Scan
         uses: SonarSource/sonarcloud-github-action@v2
         with:
-          projectKey: camilalm01_ButchersEcommerce       # Cambia por tu projectKey de SonarCloud
-          organization: camilalm01    # Cambia por tu org de SonarCloud
+          projectKey: camilalm01_ButchersEcommerce       
+          organization: camilalm01    
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       # 8. Subir reportes como artefactos
       - name: Upload reports
-        uses: actions/upload-artifact@v
+        uses: actions/upload-artifact@v4
         with:
           name: reports
           path: |
