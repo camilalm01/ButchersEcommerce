@@ -1,4 +1,7 @@
 spring:
+  main:
+    allow-bean-definition-overriding: true
+
   jpa:
     hibernate:
       ddl-auto: validate
@@ -16,6 +19,21 @@ security:
     issuer: auth-service-test
     audience: butchers-ecommerce-test
     access-token-expiration-seconds: 900
+
+  login:
+    max-attempts: 5
+    lock-duration-minutes: 15
+
+  refresh-token:
+    expiration-days: 7
+
+  cookie:
+    secure: false
+    same-site: Strict
+    path: /auth
+
+  authorization-cache:
+    ttl-seconds: 30
 
   internal-services:
     tokens:
