@@ -11,3 +11,9 @@ target/
 
 # Logs
 *.log
+
+secrets/
+*.pem
+*.key
+*.p12
+*.jks

@@ -1,40 +1,55 @@
 package com.ecommerce.auth_service.model;
 
-
 import jakarta.persistence.*;
 import lombok.*;
 
-import java.time.LocalDateTime;
-
+import java.time.Instant;
 
 @Entity
-@Table(name="refresh_tokens")
+@Table(name = "refresh_tokens", indexes = {
+        @Index(name = "idx_refresh_tokens_hash", columnList = "token_hash", unique = true),
+        @Index(name = "idx_refresh_tokens_user", columnList = "user_id")
+})
 @Getter
 @Setter
-@Builder
 @NoArgsConstructor
 @AllArgsConstructor
+@Builder
 public class RefreshToken {
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name="user_id")
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "user_id", nullable = false)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private User user;
 
-    @Column(nullable=false, unique=true)
-    private String token;
+    @Column(name = "token_hash", nullable = false, unique = true, length = 64)
+    private String tokenHash;
 
-    @Column(name="expires_at")
-    private LocalDateTime expiresAt;
+    @Column(name = "expires_at", nullable = false)
+    private Instant expiresAt;
 
-    @Column(nullable=false)
-    private boolean revoked;
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
 
-    @Column(name="created_at")
-    private LocalDateTime createdAt;
+    @Column(name = "revoked_at")
+    private Instant revokedAt;
 
+    @Column(name = "replaced_by_token_hash", length = 64)
+    private String replacedByTokenHash;
 
+    @Column(name = "created_ip", length = 64)
+    private String createdIp;
+
+    @PrePersist
+    void prePersist() {
+        if (createdAt == null) createdAt = Instant.now();
+    }
+
+    public boolean isActive() {
+        return revokedAt == null && expiresAt.isAfter(Instant.now());
+    }
 }

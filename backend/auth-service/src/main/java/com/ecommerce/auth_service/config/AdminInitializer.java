@@ -1,108 +1,71 @@
 package com.ecommerce.auth_service.config;
 
-
 import com.ecommerce.auth_service.model.Role;
 import com.ecommerce.auth_service.model.User;
 import com.ecommerce.auth_service.repository.RoleRepository;
 import com.ecommerce.auth_service.repository.UserRepository;
-
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
-
-import java.time.LocalDateTime;
-import java.util.Set;
-
-
+import java.util.Locale;
 
 @Component
 public class AdminInitializer implements CommandLineRunner {
-
 
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
 
-
     private final String adminEmail;
     private final String adminPassword;
-
 
     public AdminInitializer(
             UserRepository userRepository,
             RoleRepository roleRepository,
-            PasswordEncoder passwordEncoder
-    ){
-
+            PasswordEncoder passwordEncoder,
+            @Value("${app.admin.email}") String adminEmail,
+            @Value("${app.admin.password}") String adminPassword
+    ) {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
-
-
-        this.adminEmail =
-                System.getenv("ADMIN_EMAIL");
-
-        this.adminPassword =
-                System.getenv("ADMIN_PASSWORD");
-
+        this.adminEmail = adminEmail;
+        this.adminPassword = adminPassword;
     }
 
     @Override
-    public void run(String... args){
+    @Transactional
+    public void run(String... args) {
 
-        if(adminEmail == null || adminPassword == null){
+        String normalizedEmail = adminEmail
+                .trim()
+                .toLowerCase(Locale.ROOT);
 
-            System.out.println(
-                "Variables ADMIN no configuradas"
-            );
-
+        if (userRepository.existsByEmailIgnoreCase(normalizedEmail)) {
             return;
         }
 
-        if(userRepository.existsByEmail(adminEmail)){
-
-            System.out.println(
-                "Administrador ya existe"
-            );
-
-            return;
-        }
-
-
-        Role adminRole =
-                roleRepository.findByName(
-                    "ADMINISTRADOR"
-                )
+        Role adminRole = roleRepository
+                .findByNameIgnoreCase("ADMINISTRADOR")
                 .orElseThrow(
-                    () -> new RuntimeException(
-                    "No existe rol ADMINISTRADOR"
-                    )
+                        () -> new IllegalStateException(
+                                "No existe el rol ADMINISTRADOR"
+                        )
                 );
 
-
-        User admin =
-                User.builder()
-                .email(adminEmail)
-                .password(
-                    passwordEncoder.encode(
-                        adminPassword
-                    )
+        User administrator = User.builder()
+                .email(normalizedEmail)
+                .passwordHash(
+                        passwordEncoder.encode(adminPassword)
                 )
                 .enabled(true)
-                .failedAttempts(0)
-                .createdAt(LocalDateTime.now())
-                .roles(
-                    Set.of(adminRole)
-                )
+                .failedLoginAttempts(0)
+                .role(adminRole)
                 .build();
 
-        userRepository.save(admin);
-
-        System.out.println(
-            "Administrador creado correctamente"
-        );
-
+        userRepository.save(administrator);
     }
-
 }

@@ -14,31 +14,30 @@ import java.util.Set;
 @AllArgsConstructor
 @Builder
 public class Role {
-
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false, unique = true, length = 50)
     private String name;
 
-    @ManyToMany(mappedBy="roles", fetch = FetchType.EAGER)
-    private Set<User> users;
+    @Column(nullable = false, length = 150)
+    private String description;
+
+    @Builder.Default
+    @OneToMany(mappedBy = "role", fetch = FetchType.LAZY)
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private Set<User> users = new HashSet<>();
 
     @Builder.Default
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
-
-        name="role_permissions",
-
-        joinColumns =
-        @JoinColumn(name="role_id"),
-
-        inverseJoinColumns =
-        @JoinColumn(name="permission_id")
-
+            name = "role_permissions",
+            joinColumns = @JoinColumn(name = "role_id"),
+            inverseJoinColumns = @JoinColumn(name = "permission_id")
     )
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
     private Set<Permission> permissions = new HashSet<>();
-
 }

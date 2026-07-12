@@ -1,41 +1,213 @@
 services:
-
+  # PostgreSQL - Auth Service
   postgres-auth:
     image: postgres:16
     container_name: postgres-auth
+
     environment:
-      POSTGRES_DB: ${POSTGRES_DB}
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB_AUTH}
+      POSTGRES_USER: ${POSTGRES_USER_AUTH}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_AUTH}
+
     ports:
       - "5432:5432"
+
     volumes:
       - postgres_auth_data:/var/lib/postgresql/data
-    restart: always
 
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >
+          pg_isready
+          -U ${POSTGRES_USER_AUTH}
+          -d ${POSTGRES_DB_AUTH}
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - ecommerce-network
+
+    restart: unless-stopped
+
+  # Redis
+  redis:
+    image: redis:7-alpine
+    container_name: ecommerce-redis
+
+    ports:
+      - "6379:6379"
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test:
+        - CMD
+        - redis-cli
+        - ping
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - ecommerce-network
+
+    restart: unless-stopped
+
+
+  # Auth Service
   auth-service:
     build:
       context: ./auth-service
+
     container_name: auth-service
+
     ports:
       - "8081:8081"
+
     environment:
+
       # Base de datos
-      - DB_URL=${DB_URL}
-      - DB_USER=${DB_USER}
-      - DB_PASSWORD=${DB_PASSWORD}
+      DB_URL: ${DB_URL_AUTH}
+      DB_USER: ${DB_USER_AUTH}
+      DB_PASSWORD: ${DB_PASSWORD_AUTH}
 
-      # JWT
-      - JWT_SECRET=${JWT_SECRET}
-      - JWT_EXPIRATION=${JWT_EXPIRATION}
+      # Redis
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
 
-      # Admin inicial
-      - ADMIN_EMAIL=${ADMIN_EMAIL}
-      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      # JWT RSA
+      JWT_PRIVATE_KEY_PATH: file:/app/secrets/private-key.pem
+      JWT_PUBLIC_KEY_PATH: file:/app/secrets/public-key.pem
+      JWT_ACCESS_EXPIRATION_SECONDS: ${JWT_ACCESS_EXPIRATION_SECONDS}
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+
+      # Administrador inicial
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+
+      # Tokens entre microservicios
+      AUTH_SERVICE_TOKEN: ${AUTH_SERVICE_TOKEN}
+      CATALOG_SERVICE_TOKEN: ${CATALOG_SERVICE_TOKEN}
+      COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN}
+      SUPPORT_SERVICE_TOKEN: ${SUPPORT_SERVICE_TOKEN}
+      AUDIT_SERVICE_TOKEN: ${AUDIT_SERVICE_TOKEN}
+
+      # Auditoría
+      AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL}
+
+      # Solo es necesario sobrescribirlo en producción
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+
+    volumes:
+      - ./auth-service/secrets:/app/secrets:ro
 
     depends_on:
-      - postgres-auth
-    restart: always
+      postgres-auth:
+        condition: service_healthy
 
+      redis:
+        condition: service_healthy
+
+    networks:
+      - ecommerce-network
+
+    restart: unless-stopped
+
+
+  # # PostgreSQL - Catalog Service
+  # postgres-catalog:
+  #   image: postgres:16
+  #   container_name: postgres-catalog
+
+  #   environment:
+  #     POSTGRES_DB: ${POSTGRES_DB_CATALOG}
+  #     POSTGRES_USER: ${POSTGRES_USER_CATALOG}
+  #     POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_CATALOG}
+
+  #   ports:
+  #     - "5433:5432"
+
+  #   volumes:
+  #     - postgres_catalog_data:/var/lib/postgresql/data
+
+  #   healthcheck:
+  #     test:
+  #       - CMD-SHELL
+  #       - >
+  #         pg_isready
+  #         -U ${POSTGRES_USER_CATALOG}
+  #         -d ${POSTGRES_DB_CATALOG}
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 5
+
+  #   networks:
+  #     - ecommerce-network
+
+  #   restart: unless-stopped
+
+  # # Catalog Service
+  # catalog-service:
+  #   build:
+  #     context: ./catalog-service
+
+  #   container_name: catalog-service
+
+  #   ports:
+  #     - "8082:8082"
+
+  #   environment:
+
+  #     # Base de datos
+  #     DB_URL: ${DB_URL_CATALOG}
+  #     DB_USER: ${DB_USER_CATALOG}
+  #     DB_PASSWORD: ${DB_PASSWORD_CATALOG}
+
+  #     # Clave pública para validar JWT
+  #     JWT_PUBLIC_KEY_PATH: file:/app/secrets/public-key.pem
+  #     JWT_ISSUER: ${JWT_ISSUER}
+  #     JWT_AUDIENCE: ${JWT_AUDIENCE}
+
+  #     # Consulta interna a auth-service
+  #     AUTH_SERVICE_URL: http://auth-service:8081
+  #     SERVICE_NAME: catalog-service
+  #     SERVICE_TOKEN: ${CATALOG_SERVICE_TOKEN}
+
+  #     # Auditoría
+  #     AUDIT_SERVICE_URL: ${AUDIT_SERVICE_URL}
+
+  #   volumes:
+  #     - ./catalog-service/secrets:/app/secrets:ro
+
+  #   depends_on:
+  #     postgres-catalog:
+  #       condition: service_healthy
+
+  #     auth-service:
+  #       condition: service_started
+
+  #   networks:
+  #     - ecommerce-network
+
+  #   restart: unless-stopped
+
+
+# Volúmenes
 volumes:
   postgres_auth_data:
+  # postgres_catalog_data:
+  redis_data:
+
+# Red interna
+networks:
+  ecommerce-network:
+    driver: bridge
