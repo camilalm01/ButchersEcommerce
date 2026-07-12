@@ -15,6 +15,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 class AuthServiceApplicationTests {
 
     @Container
+    @SuppressWarnings("resource")
     static final PostgreSQLContainer<?> POSTGRESQL =
             new PostgreSQLContainer<>("postgres:16-alpine")
                     .withDatabaseName("auth_service_test")
@@ -22,6 +23,7 @@ class AuthServiceApplicationTests {
                     .withPassword("auth_test_password");
 
     @DynamicPropertySource
+    @SuppressWarnings("unused")
     static void configurePostgreSQL(
             DynamicPropertyRegistry registry
     ) {

@@ -1,5 +1,12 @@
 package com.ecommerce.auth_service.service;
 
+import java.util.Locale;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
 import com.ecommerce.auth_service.dto.RegisterRequest;
 import com.ecommerce.auth_service.dto.UserResponse;
 import com.ecommerce.auth_service.exception.BusinessException;
@@ -12,13 +19,8 @@ import com.ecommerce.auth_service.repository.UserRepository;
 import com.ecommerce.auth_service.security.JwtService;
 import com.ecommerce.auth_service.service.model.AuthResult;
 import com.ecommerce.auth_service.service.model.RefreshResult;
-import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.HttpStatus;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Locale;
+import jakarta.servlet.http.HttpServletRequest;
 
 @Service
 public class AuthService {
@@ -53,12 +55,12 @@ public class AuthService {
         this.roleRepository = roleRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
-        this.refreshTokenService =
-                refreshTokenService;
-        this.loginAttemptService =
-                loginAttemptService;
-        this.authorizationService =
-                authorizationService;
+        this.refreshTokenService
+                = refreshTokenService;
+        this.loginAttemptService
+                = loginAttemptService;
+        this.authorizationService
+                = authorizationService;
         this.auditClient = auditClient;
     }
 
@@ -68,14 +70,12 @@ public class AuthService {
             HttpServletRequest httpRequest
     ) {
 
-        String normalizedEmail =
-                normalizeEmail(request.email());
+        String normalizedEmail
+                = normalizeEmail(request.email());
 
-        if (
-                userRepository.existsByEmailIgnoreCase(
-                        normalizedEmail
-                )
-        ) {
+        if (userRepository.existsByEmailIgnoreCase(
+                normalizedEmail
+        )) {
 
             throw new BusinessException(
                     HttpStatus.CONFLICT,
@@ -131,8 +131,8 @@ public class AuthService {
 
         String email = normalizeEmail(rawEmail);
 
-        String ipAddress =
-                resolveClientIp(httpRequest);
+        String ipAddress
+                = resolveClientIp(httpRequest);
 
         User user = userRepository
                 .findByEmailIgnoreCase(email)
@@ -176,19 +176,15 @@ public class AuthService {
 
         loginAttemptService.verifyNotLocked(user);
 
-        boolean passwordMatches =
-                passwordEncoder.matches(
+        boolean passwordMatches
+                = passwordEncoder.matches(
                         rawPassword,
                         user.getPasswordHash()
                 );
 
         if (!passwordMatches) {
-
             loginAttemptService.registerFailure(user);
-
-            authorizationService.evict(
-                    user.getId()
-            );
+            authorizationService.evict(user.getId());
 
             auditClient.send(
                     user.getId(),
@@ -204,17 +200,15 @@ public class AuthService {
             throw invalidCredentials();
         }
 
-        boolean accountLocked = user.isTemporarilyLocked();
-
         loginAttemptService.registerSuccess(user);
 
         authorizationService.evict(user.getId());
 
-        String accessToken =
-                jwtService.generateAccessToken(user);
+        String accessToken
+                = jwtService.generateAccessToken(user);
 
-        String refreshToken =
-                refreshTokenService.create(
+        String refreshToken
+                = refreshTokenService.create(
                         user,
                         ipAddress
                 );
@@ -244,21 +238,19 @@ public class AuthService {
             HttpServletRequest httpRequest
     ) {
 
-        String ipAddress =
-                resolveClientIp(httpRequest);
+        String ipAddress
+                = resolveClientIp(httpRequest);
 
-        RefreshTokenService.RotationResult rotation =
-                refreshTokenService.rotate(
+        RefreshTokenService.RotationResult rotation
+                = refreshTokenService.rotate(
                         rawRefreshToken,
                         ipAddress
                 );
 
         User user = rotation.user();
 
-        if (
-                !user.isEnabled() ||
-                user.isTemporarilyLocked()
-        ) {
+        if (!user.isEnabled()
+                || user.isTemporarilyLocked()) {
 
             refreshTokenService.revokeAll(
                     user.getId()
@@ -275,8 +267,8 @@ public class AuthService {
             );
         }
 
-        String accessToken =
-                jwtService.generateAccessToken(user);
+        String accessToken
+                = jwtService.generateAccessToken(user);
 
         auditClient.send(
                 user.getId(),
@@ -337,13 +329,11 @@ public class AuthService {
             HttpServletRequest request
     ) {
 
-        String forwardedFor =
-                request.getHeader("X-Forwarded-For");
+        String forwardedFor
+                = request.getHeader("X-Forwarded-For");
 
-        if (
-                forwardedFor != null &&
-                !forwardedFor.isBlank()
-        ) {
+        if (forwardedFor != null
+                && !forwardedFor.isBlank()) {
 
             return forwardedFor
                     .split(",")[0]
