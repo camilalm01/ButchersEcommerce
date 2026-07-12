@@ -1,109 +1,109 @@
-# .github/workflows/ci-backend-matrix.yml
-name: CI Backend Microservices + SonarCloud
+name: CI Backend Microservices + SonarQube Cloud
 
 on:
   push:
-    branches: [ main, develop ]
+    branches: [main, develop]
   pull_request:
-    branches: [ main, develop ]
+    branches: [main, develop]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        service: [auth-service]
     name: Build & Analyze ${{ matrix.service }}
 
-    steps:
-      # 1. Clonar repo
-      - name: Checkout repository
-        uses: actions/checkout@v3
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - auth-service
+          # - catalog-service
 
-      # 2. Configurar JDK 21
+    defaults:
+      run:
+        working-directory: backend/${{ matrix.service }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - name: Set up JDK 21
-        uses: actions/setup-java@v3
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/${{ matrix.service }}/pom.xml
 
-      # 3. Cachear dependencias Maven
-      - name: Cache Maven packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2/repository
-          key: ${{ runner.os }}-maven-${{ hashFiles('backend/${{ matrix.service }}/pom.xml') }}
-          restore-keys: |
-            ${{ runner.os }}-maven-
-
-      # 4. Compilar y ejecutar tests
-      - name: Build with Maven
-        working-directory: backend/${{ matrix.service }}
-        run: mvn clean verify
-
-      # 5. Checkstyle
-      - name: Detect Checkstyle config
-        id: checkstyle_config
-        working-directory: backend/${{ matrix.service }}
+      - name: Build and run tests
         run: |
-          if [ -f checkstyle.xml ] || [ -f config/checkstyle/checkstyle.xml ]; then
+          chmod +x mvnw
+          ./mvnw --batch-mode --no-transfer-progress clean verify
+
+      - name: Detect Checkstyle configuration
+        id: checkstyle
+        run: |
+          if grep -q '<artifactId>maven-checkstyle-plugin</artifactId>' pom.xml \
+             && { [ -f checkstyle.xml ] || [ -f config/checkstyle/checkstyle.xml ]; }; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping Checkstyle: no checkstyle.xml found in service."
+            echo "Checkstyle omitted: plugin or rules file is missing."
           fi
 
       - name: Run Checkstyle
-        if: steps.checkstyle_config.outputs.enabled == 'true'
-        working-directory: backend/${{ matrix.service }}
-        run: mvn checkstyle:check
+        if: steps.checkstyle.outputs.enabled == 'true'
+        run: ./mvnw --batch-mode --no-transfer-progress checkstyle:check
 
-      # 6. SpotBugs
-      - name: Detect SpotBugs config
-        id: spotbugs_config
-        working-directory: backend/${{ matrix.service }}
+      - name: Detect SpotBugs configuration
+        id: spotbugs
         run: |
-          if grep -Eq '<artifactId>spotbugs-maven-plugin</artifactId>|<groupId>com\.github\.spotbugs</groupId>' pom.xml; then
+          if grep -q '<artifactId>spotbugs-maven-plugin</artifactId>' pom.xml; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping SpotBugs: plugin not configured in pom.xml."
+            echo "SpotBugs omitted: plugin is missing from pom.xml."
           fi
 
       - name: Run SpotBugs
-        if: steps.spotbugs_config.outputs.enabled == 'true'
-        working-directory: backend/${{ matrix.service }}
-        run: mvn spotbugs:check
+        if: steps.spotbugs.outputs.enabled == 'true'
+        run: ./mvnw --batch-mode --no-transfer-progress spotbugs:check
 
-      # 7. SonarCloud Scan
-      - name: Detect SonarCloud token
-        id: sonar_token
+      - name: Detect Sonar token
+        id: sonar
+        working-directory: .
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: |
-          if [ -n "${SONAR_TOKEN}" ]; then
+          if [ -n "$SONAR_TOKEN" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping SonarCloud: SONAR_TOKEN is not configured for this run."
+            echo "Sonar analysis omitted: SONAR_TOKEN is not configured."
           fi
 
-      - name: SonarCloud Scan
-        if: steps.sonar_token.outputs.enabled == 'true'
-        uses: SonarSource/sonarcloud-github-action@v2
+      - name: SonarQube Cloud scan
+        if: steps.sonar.outputs.enabled == 'true'
+        uses: SonarSource/sonarqube-scan-action@v7
         with:
           projectBaseDir: backend/${{ matrix.service }}
           args: >
             -Dsonar.projectKey=camilalm01_ButchersEcommerce${{ matrix.service }}
             -Dsonar.organization=camilalm01
+            -Dsonar.java.binaries=target/classes
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
-      # 8. Subir reportes y JAR como artefactos
       - name: Upload reports and JAR
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.service }}-artifacts
+          if-no-files-found: warn
           path: |
             backend/${{ matrix.service }}/target/*.jar
             backend/${{ matrix.service }}/target/surefire-reports/
