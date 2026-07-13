@@ -21,8 +21,7 @@ public class AuthorizationClient {
 
     public AuthorizationClient(
             RestClient.Builder restClientBuilder,
-            SecurityProperties securityProperties
-    ) {
+            SecurityProperties securityProperties) {
         this.authProperties = securityProperties.services().auth();
         this.restClient = restClientBuilder
                 .baseUrl(authProperties.url())
@@ -40,8 +39,7 @@ public class AuthorizationClient {
                     .header("X-Service-Token", authProperties.serviceToken())
                     .header(
                             "X-Correlation-Id",
-                            correlationId != null ? correlationId : ""
-                    )
+                            correlationId != null ? correlationId : "")
                     .retrieve()
                     .body(AuthorizationContext.class);
 
@@ -60,7 +58,6 @@ public class AuthorizationClient {
         return new BusinessException(
                 HttpStatus.SERVICE_UNAVAILABLE,
                 ErrorCode.AUTHORIZATION_SERVICE_UNAVAILABLE,
-                "No fue posible validar los permisos del usuario"
-        );
+                "No fue posible validar los permisos del usuario");
     }
 }

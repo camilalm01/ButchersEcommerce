@@ -53,340 +53,337 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Testcontainers
 class ProductControllerIntegrationTest {
 
-    private static final Long USER_ID = 77L;
-    private static final String EMAIL = "seller@test.local";
+        private static final Long USER_ID = 77L;
+        private static final String EMAIL = "seller@test.local";
 
-    @Container
-    static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>("postgres:16-alpine")
-                    .withDatabaseName("catalog_integration_test")
-                    .withUsername("catalog_test")
-                    .withPassword("catalog_test_password");
+        @Container
+        static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
+                        .withDatabaseName("catalog_integration_test")
+                        .withUsername("catalog_test")
+                        .withPassword("catalog_test_password");
 
-    @Container
-    static final GenericContainer<?> REDIS =
-            new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
-                    .withExposedPorts(6379);
+        @Container
+        static final GenericContainer<?> REDIS = new GenericContainer<>(DockerImageName.parse("redis:7-alpine"))
+                        .withExposedPorts(6379);
 
-    @DynamicPropertySource
-    static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("spring.data.redis.host", REDIS::getHost);
-        registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
-        registry.add("security.services.audit.outbox-delay-ms", () -> "3600000");
-    }
+        @DynamicPropertySource
+        static void configureProperties(DynamicPropertyRegistry registry) {
+                registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+                registry.add("spring.datasource.username", POSTGRES::getUsername);
+                registry.add("spring.datasource.password", POSTGRES::getPassword);
+                registry.add("spring.data.redis.host", REDIS::getHost);
+                registry.add("spring.data.redis.port", () -> REDIS.getMappedPort(6379));
+                registry.add("security.services.audit.outbox-delay-ms", () -> "3600000");
+        }
 
-    @Autowired
-    MockMvc mockMvc;
+        @Autowired
+        MockMvc mockMvc;
 
-    @Autowired
-    ProductRepository productRepository;
+        @Autowired
+        ProductRepository productRepository;
 
-    @Autowired
-    AuditOutboxRepository auditOutboxRepository;
+        @Autowired
+        AuditOutboxRepository auditOutboxRepository;
 
-    @MockBean
-    AuthorizationClient authorizationClient;
+        @MockBean
+        AuthorizationClient authorizationClient;
 
-    @MockBean
-    AuditClient auditClient;
+        @MockBean
+        AuditClient auditClient;
 
-    private String token;
+        private String token;
 
-    @BeforeEach
-    void setUp() throws Exception {
-        productRepository.deleteAll();
-        auditOutboxRepository.deleteAll();
-        reset(authorizationClient, auditClient);
-        token = createToken(USER_ID, EMAIL);
-    }
+        @BeforeEach
+        void setUp() throws Exception {
+                productRepository.deleteAll();
+                auditOutboxRepository.deleteAll();
+                reset(authorizationClient, auditClient);
+                token = createToken(USER_ID, EMAIL);
+        }
 
-    @Test
-    void requestWithoutTokenReturns401() throws Exception {
-        mockMvc.perform(get("/products"))
-                .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-    }
+        @Test
+        void requestWithoutTokenReturns401() throws Exception {
+                mockMvc.perform(get("/products"))
+                                .andExpect(status().isUnauthorized())
+                                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+        }
 
-    @Test
-    void userWithViewPermissionCanListOnlyActiveProducts() throws Exception {
-        authorize("VIEW_PRODUCTS");
-        saveProduct("ACTIVE-1", true, 10);
-        saveProduct("INACTIVE-1", false, 5);
+        @Test
+        void userWithViewPermissionCanListOnlyActiveProducts() throws Exception {
+                authorize("VIEW_PRODUCTS");
+                saveProduct("ACTIVE-1", true, 10);
+                saveProduct("INACTIVE-1", false, 5);
 
-        mockMvc.perform(get("/products")
-                        .header("Authorization", bearer()))
-                .andExpect(status().isOk())
-                .andExpect(header().exists("X-Correlation-Id"))
-                .andExpect(jsonPath("$.content.length()").value(1))
-                .andExpect(jsonPath("$.content[0].sku").value("ACTIVE-1"));
-    }
+                mockMvc.perform(get("/products")
+                                .header("Authorization", bearer()))
+                                .andExpect(status().isOk())
+                                .andExpect(header().exists("X-Correlation-Id"))
+                                .andExpect(jsonPath("$.content.length()").value(1))
+                                .andExpect(jsonPath("$.content[0].sku").value("ACTIVE-1"));
+        }
 
-    @Test
-    void authenticatedUserWithoutPermissionReturns403() throws Exception {
-        authorize();
+        @Test
+        void authenticatedUserWithoutPermissionReturns403() throws Exception {
+                authorize();
 
-        mockMvc.perform(get("/products")
-                        .header("Authorization", bearer()))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
-    }
+                mockMvc.perform(get("/products")
+                                .header("Authorization", bearer()))
+                                .andExpect(status().isForbidden())
+                                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+        }
 
-    @Test
-    void createProductPersistsProductAndAuditOutboxEvent() throws Exception {
-        authorize("CREATE_PRODUCT");
+        @Test
+        void createProductPersistsProductAndAuditOutboxEvent() throws Exception {
+                authorize("CREATE_PRODUCT");
 
-        mockMvc.perform(post("/products")
-                        .header("Authorization", bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
+                mockMvc.perform(post("/products")
+                                .header("Authorization", bearer())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                                {
+                                                  "sku": " meat-001 ",
+                                                  "name": "Lomo fino",
+                                                  "description": "Corte premium",
+                                                  "price": 12.50,
+                                                  "stock": 20
+                                                }
+                                                """))
+                                .andExpect(status().isCreated())
+                                .andExpect(header().string("Location", "/products/detail?sku=MEAT-001"))
+                                .andExpect(jsonPath("$.sku").value("MEAT-001"))
+                                .andExpect(jsonPath("$.stock").value(20))
+                                .andExpect(jsonPath("$.active").value(true));
+
+                Product saved = productRepository.findBySkuIgnoreCase("MEAT-001").orElseThrow();
+                assertThat(saved.getCreatedBy()).isEqualTo(USER_ID);
+                assertThat(saved.getUpdatedBy()).isEqualTo(USER_ID);
+
+                assertThat(auditOutboxRepository.findAll())
+                                .singleElement()
+                                .satisfies(event -> {
+                                        assertThat(event.getAction()).isEqualTo("PRODUCT_CREATED");
+                                        assertThat(event.getResourceId()).isEqualTo("MEAT-001");
+                                        assertThat(event.getUserEmail()).isEqualTo(EMAIL);
+                                });
+        }
+
+        @Test
+        void duplicateSkuReturns409AndDoesNotCreateSecondProduct() throws Exception {
+                authorize("CREATE_PRODUCT");
+                saveProduct("MEAT-001", true, 10);
+
+                mockMvc.perform(post("/products")
+                                .header("Authorization", bearer())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                                {
+                                                  "sku": "meat-001",
+                                                  "name": "Duplicado",
+                                                  "price": 8.00,
+                                                  "stock": 3
+                                                }
+                                                """))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("PRODUCT_SKU_ALREADY_EXISTS"));
+
+                assertThat(productRepository.count()).isEqualTo(1);
+        }
+
+        @Test
+        void invalidProductPayloadReturns400WithoutPersistingData() throws Exception {
+                authorize("CREATE_PRODUCT");
+
+                mockMvc.perform(post("/products")
+                                .header("Authorization", bearer())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                                {
+                                                  "sku": "SKU INVÁLIDO!",
+                                                  "name": "",
+                                                  "price": -1,
+                                                  "stock": -4
+                                                }
+                                                """))
+                                .andExpect(status().isBadRequest())
+                                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+
+                assertThat(productRepository.count()).isZero();
+                assertThat(auditOutboxRepository.count()).isZero();
+        }
+
+        @Test
+        void updateWithStaleVersionReturns409() throws Exception {
+                authorize("UPDATE_PRODUCT");
+                Product product = saveProduct("MEAT-002", true, 10);
+
+                mockMvc.perform(put("/products")
+                                .header("Authorization", bearer())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                                {
+                                                  "sku": "MEAT-002",
+                                                  "expectedVersion": 99,
+                                                  "name": "Nombre actualizado",
+                                                  "description": "Cambio",
+                                                  "price": 15.00
+                                                }
+                                                """))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("CONCURRENT_MODIFICATION"));
+
+                Product unchanged = productRepository.findById(product.getId()).orElseThrow();
+                assertThat(unchanged.getName()).isEqualTo("Producto MEAT-002");
+        }
+
+        @Test
+        void inventoryAdjustmentIsIdempotentAndCannotBeRepeated() throws Exception {
+                authorize("UPDATE_PRODUCT");
+                Product product = saveProduct("MEAT-003", true, 10);
+
+                String body = """
                                 {
-                                  "sku": " meat-001 ",
-                                  "name": "Lomo fino",
-                                  "description": "Corte premium",
-                                  "price": 12.50,
-                                  "stock": 20
-                                }
-                                """))
-                .andExpect(status().isCreated())
-                .andExpect(header().string("Location", "/products/detail?sku=MEAT-001"))
-                .andExpect(jsonPath("$.sku").value("MEAT-001"))
-                .andExpect(jsonPath("$.stock").value(20))
-                .andExpect(jsonPath("$.active").value(true));
-
-        Product saved = productRepository.findBySkuIgnoreCase("MEAT-001").orElseThrow();
-        assertThat(saved.getCreatedBy()).isEqualTo(USER_ID);
-        assertThat(saved.getUpdatedBy()).isEqualTo(USER_ID);
-
-        assertThat(auditOutboxRepository.findAll())
-                .singleElement()
-                .satisfies(event -> {
-                    assertThat(event.getAction()).isEqualTo("PRODUCT_CREATED");
-                    assertThat(event.getResourceId()).isEqualTo("MEAT-001");
-                    assertThat(event.getUserEmail()).isEqualTo(EMAIL);
-                });
-    }
-
-    @Test
-    void duplicateSkuReturns409AndDoesNotCreateSecondProduct() throws Exception {
-        authorize("CREATE_PRODUCT");
-        saveProduct("MEAT-001", true, 10);
-
-        mockMvc.perform(post("/products")
-                        .header("Authorization", bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "sku": "meat-001",
-                                  "name": "Duplicado",
-                                  "price": 8.00,
-                                  "stock": 3
-                                }
-                                """))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("PRODUCT_SKU_ALREADY_EXISTS"));
-
-        assertThat(productRepository.count()).isEqualTo(1);
-    }
-
-    @Test
-    void invalidProductPayloadReturns400WithoutPersistingData() throws Exception {
-        authorize("CREATE_PRODUCT");
-
-        mockMvc.perform(post("/products")
-                        .header("Authorization", bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "sku": "SKU INVÁLIDO!",
-                                  "name": "",
-                                  "price": -1,
-                                  "stock": -4
-                                }
-                                """))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
-
-        assertThat(productRepository.count()).isZero();
-        assertThat(auditOutboxRepository.count()).isZero();
-    }
-
-    @Test
-    void updateWithStaleVersionReturns409() throws Exception {
-        authorize("UPDATE_PRODUCT");
-        Product product = saveProduct("MEAT-002", true, 10);
-
-        mockMvc.perform(put("/products")
-                        .header("Authorization", bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "sku": "MEAT-002",
-                                  "expectedVersion": 99,
-                                  "name": "Nombre actualizado",
-                                  "description": "Cambio",
-                                  "price": 15.00
-                                }
-                                """))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("CONCURRENT_MODIFICATION"));
-
-        Product unchanged = productRepository.findById(product.getId()).orElseThrow();
-        assertThat(unchanged.getName()).isEqualTo("Producto MEAT-002");
-    }
-
-    @Test
-    void inventoryAdjustmentIsIdempotentAndCannotBeRepeated() throws Exception {
-        authorize("UPDATE_PRODUCT");
-        Product product = saveProduct("MEAT-003", true, 10);
-
-        String body = """
-                {
-                  "sku": "MEAT-003",
-                  "expectedVersion": %d,
-                  "operation": "DECREASE",
-                  "quantity": 3,
-                  "reason": "Venta confirmada"
-                }
-                """.formatted(product.getVersion());
-
-        mockMvc.perform(patch("/products/inventory")
-                        .header("Authorization", bearer())
-                        .header("Idempotency-Key", "order-1001")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.stock").value(7));
-
-        mockMvc.perform(patch("/products/inventory")
-                        .header("Authorization", bearer())
-                        .header("Idempotency-Key", "order-1001")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("DUPLICATE_REQUEST"));
-
-        assertThat(productRepository.findBySkuIgnoreCase("MEAT-003").orElseThrow().getStock())
-                .isEqualTo(7);
-    }
-
-    @Test
-    void inventoryCannotBecomeNegative() throws Exception {
-        authorize("UPDATE_PRODUCT");
-        Product product = saveProduct("MEAT-004", true, 2);
-
-        mockMvc.perform(patch("/products/inventory")
-                        .header("Authorization", bearer())
-                        .header("Idempotency-Key", "order-1002")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {
-                                  "sku": "MEAT-004",
+                                  "sku": "MEAT-003",
                                   "expectedVersion": %d,
                                   "operation": "DECREASE",
-                                  "quantity": 5,
-                                  "reason": "Prueba de stock"
+                                  "quantity": 3,
+                                  "reason": "Venta confirmada"
                                 }
-                                """.formatted(product.getVersion())))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("INSUFFICIENT_STOCK"));
+                                """.formatted(product.getVersion());
 
-        assertThat(productRepository.findBySkuIgnoreCase("MEAT-004").orElseThrow().getStock())
-                .isEqualTo(2);
-    }
+                mockMvc.perform(patch("/products/inventory")
+                                .header("Authorization", bearer())
+                                .header("Idempotency-Key", "order-1001")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.stock").value(7));
 
-    @Test
-    void onlyDeletePermissionCanDeactivateProduct() throws Exception {
-        Product product = saveProduct("MEAT-005", true, 4);
-        authorize("UPDATE_PRODUCT");
+                mockMvc.perform(patch("/products/inventory")
+                                .header("Authorization", bearer())
+                                .header("Idempotency-Key", "order-1001")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("DUPLICATE_REQUEST"));
 
-        String body = """
-                {
-                  "sku": "MEAT-005",
-                  "expectedVersion": %d,
-                  "active": false
-                }
-                """.formatted(product.getVersion());
-
-        mockMvc.perform(patch("/products/status")
-                        .header("Authorization", bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isForbidden());
-
-        authorize("DELETE_PRODUCT");
-        mockMvc.perform(patch("/products/status")
-                        .header("Authorization", bearer())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(body))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.active").value(false));
-
-        assertThat(productRepository.findBySkuIgnoreCase("MEAT-005").orElseThrow().isActive())
-                .isFalse();
-    }
-
-    private void authorize(String... permissions) {
-        when(authorizationClient.getAuthorizationContext(anyString()))
-                .thenReturn(new AuthorizationContext(
-                        USER_ID,
-                        EMAIL,
-                        true,
-                        false,
-                        Set.of("VENDEDOR"),
-                        Set.of(permissions)
-                ));
-    }
-
-    private Product saveProduct(String sku, boolean active, int stock) {
-        Instant now = Instant.now();
-        return productRepository.saveAndFlush(Product.builder()
-                .sku(sku)
-                .name("Producto " + sku)
-                .description("Descripción")
-                .price(new BigDecimal("10.00"))
-                .stock(stock)
-                .active(active)
-                .createdAt(now)
-                .updatedAt(now)
-                .createdBy(USER_ID)
-                .updatedBy(USER_ID)
-                .build());
-    }
-
-    private String bearer() {
-        return "Bearer " + token;
-    }
-
-    private static String createToken(Long userId, String email) throws Exception {
-        Instant now = Instant.now();
-        return Jwts.builder()
-                .subject(userId.toString())
-                .claim("email", email)
-                .issuer("auth-service-test")
-                .audience().add("butchers-ecommerce-test").and()
-                .id(UUID.randomUUID().toString())
-                .issuedAt(Date.from(now))
-                .expiration(Date.from(now.plusSeconds(600)))
-                .signWith(loadPrivateKey(), Jwts.SIG.RS256)
-                .compact();
-    }
-
-    private static PrivateKey loadPrivateKey() throws Exception {
-        try (var input = ProductControllerIntegrationTest.class
-                .getResourceAsStream("/test-keys/private-key.pem")) {
-            if (input == null) {
-                throw new IllegalStateException("No se encontró la clave privada de pruebas");
-            }
-            String pem = new String(input.readAllBytes(), StandardCharsets.UTF_8)
-                    .replace("-----BEGIN PRIVATE KEY-----", "")
-                    .replace("-----END PRIVATE KEY-----", "")
-                    .replaceAll("\\s", "");
-            byte[] encoded = Base64.getDecoder().decode(pem);
-            return KeyFactory.getInstance("RSA")
-                    .generatePrivate(new PKCS8EncodedKeySpec(encoded));
+                assertThat(productRepository.findBySkuIgnoreCase("MEAT-003").orElseThrow().getStock())
+                                .isEqualTo(7);
         }
-    }
+
+        @Test
+        void inventoryCannotBecomeNegative() throws Exception {
+                authorize("UPDATE_PRODUCT");
+                Product product = saveProduct("MEAT-004", true, 2);
+
+                mockMvc.perform(patch("/products/inventory")
+                                .header("Authorization", bearer())
+                                .header("Idempotency-Key", "order-1002")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                                {
+                                                  "sku": "MEAT-004",
+                                                  "expectedVersion": %d,
+                                                  "operation": "DECREASE",
+                                                  "quantity": 5,
+                                                  "reason": "Prueba de stock"
+                                                }
+                                                """.formatted(product.getVersion())))
+                                .andExpect(status().isConflict())
+                                .andExpect(jsonPath("$.code").value("INSUFFICIENT_STOCK"));
+
+                assertThat(productRepository.findBySkuIgnoreCase("MEAT-004").orElseThrow().getStock())
+                                .isEqualTo(2);
+        }
+
+        @Test
+        void onlyDeletePermissionCanDeactivateProduct() throws Exception {
+                Product product = saveProduct("MEAT-005", true, 4);
+                authorize("UPDATE_PRODUCT");
+
+                String body = """
+                                {
+                                  "sku": "MEAT-005",
+                                  "expectedVersion": %d,
+                                  "active": false
+                                }
+                                """.formatted(product.getVersion());
+
+                mockMvc.perform(patch("/products/status")
+                                .header("Authorization", bearer())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
+                                .andExpect(status().isForbidden());
+
+                authorize("DELETE_PRODUCT");
+                mockMvc.perform(patch("/products/status")
+                                .header("Authorization", bearer())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(body))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.active").value(false));
+
+                assertThat(productRepository.findBySkuIgnoreCase("MEAT-005").orElseThrow().isActive())
+                                .isFalse();
+        }
+
+        private void authorize(String... permissions) {
+                when(authorizationClient.getAuthorizationContext(anyString()))
+                                .thenReturn(new AuthorizationContext(
+                                                USER_ID,
+                                                EMAIL,
+                                                true,
+                                                false,
+                                                Set.of("VENDEDOR"),
+                                                Set.of(permissions)));
+        }
+
+        private Product saveProduct(String sku, boolean active, int stock) {
+                Instant now = Instant.now();
+                return productRepository.saveAndFlush(Product.builder()
+                                .sku(sku)
+                                .name("Producto " + sku)
+                                .description("Descripción")
+                                .price(new BigDecimal("10.00"))
+                                .stock(stock)
+                                .active(active)
+                                .createdAt(now)
+                                .updatedAt(now)
+                                .createdBy(USER_ID)
+                                .updatedBy(USER_ID)
+                                .build());
+        }
+
+        private String bearer() {
+                return "Bearer " + token;
+        }
+
+        private static String createToken(Long userId, String email) throws Exception {
+                Instant now = Instant.now();
+                return Jwts.builder()
+                                .subject(userId.toString())
+                                .claim("email", email)
+                                .issuer("auth-service-test")
+                                .audience().add("butchers-ecommerce-test").and()
+                                .id(UUID.randomUUID().toString())
+                                .issuedAt(Date.from(now))
+                                .expiration(Date.from(now.plusSeconds(600)))
+                                .signWith(loadPrivateKey(), Jwts.SIG.RS256)
+                                .compact();
+        }
+
+        private static PrivateKey loadPrivateKey() throws Exception {
+                try (var input = ProductControllerIntegrationTest.class
+                                .getResourceAsStream("/test-keys/private-key.pem")) {
+                        if (input == null) {
+                                throw new IllegalStateException("No se encontró la clave privada de pruebas");
+                        }
+                        String pem = new String(input.readAllBytes(), StandardCharsets.UTF_8)
+                                        .replace("-----BEGIN PRIVATE KEY-----", "")
+                                        .replace("-----END PRIVATE KEY-----", "")
+                                        .replaceAll("\\s", "");
+                        byte[] encoded = Base64.getDecoder().decode(pem);
+                        return KeyFactory.getInstance("RSA")
+                                        .generatePrivate(new PKCS8EncodedKeySpec(encoded));
+                }
+        }
 }
