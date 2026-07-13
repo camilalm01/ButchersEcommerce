@@ -1,0 +1,106 @@
+server:
+  port: ${GATEWAY_PORT:8080}
+  max-http-request-header-size: 16KB
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:redis}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
+  cloud:
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowedOrigins: ${FRONTEND_ALLOWED_ORIGIN:http://localhost:5173}
+                allowedMethods: [GET,POST,PUT,PATCH,DELETE,OPTIONS]
+                allowedHeaders: [Authorization,Content-Type,Accept,X-Correlation-Id,Idempotency-Key]
+                exposedHeaders: [X-Correlation-Id,Retry-After]
+                allowCredentials: true
+                maxAge: 3600
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Credentials Access-Control-Allow-Origin RETAIN_FIRST
+            - RemoveResponseHeader=Server
+            - RemoveResponseHeader=X-Powered-By
+          routes:
+            - id: auth-service
+              uri: ${AUTH_SERVICE_URL:http://auth-service:8081}
+              predicates:
+                - Path=/api/auth/**,/api/admin/**
+              filters:
+                - StripPrefix=1
+                - name: RequestSize
+                  args:
+                    maxSize: 1MB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 10
+                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@ipKeyResolver}"
+            - id: catalog-service
+              uri: ${CATALOG_SERVICE_URL:http://catalog-service:8082}
+              predicates:
+                - Path=/api/products/**
+              filters:
+                - StripPrefix=1
+                - name: RequestSize
+                  args:
+                    maxSize: 2MB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 30
+                    redis-rate-limiter.burstCapacity: 60
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@userKeyResolver}"
+            - id: commerce-orders
+              uri: ${COMMERCE_SERVICE_URL:http://commerce-service:8084}
+              predicates:
+                - Path=/api/orders/**,/api/payments/**,/api/invoices/**,/api/promotions/**
+              filters:
+                - StripPrefix=1
+                - name: RequestSize
+                  args:
+                    maxSize: 2MB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 20
+                    redis-rate-limiter.burstCapacity: 40
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@userKeyResolver}"
+            - id: audit-service
+              uri: ${AUDIT_SERVICE_URL:http://audit-service:8083}
+              predicates:
+                - Path=/api/audit-events/**
+              filters:
+                - StripPrefix=1
+                - name: RequestSize
+                  args:
+                    maxSize: 1MB
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 10
+                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.requestedTokens: 1
+                    key-resolver: "#{@userKeyResolver}"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+security:
+  jwt:
+    public-key-path: ${JWT_PUBLIC_KEY_PATH:file:/app/secrets/public-key.pem}
+    issuer: ${JWT_ISSUER:auth-service}
+    audience: ${JWT_AUDIENCE:butchers-ecommerce}

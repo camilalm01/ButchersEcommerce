@@ -1,0 +1,232 @@
+services:
+  auth-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB_AUTH}
+      POSTGRES_USER: ${POSTGRES_USER_AUTH}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_AUTH}
+    volumes: [auth_db_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER_AUTH} -d ${POSTGRES_DB_AUTH}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [ecommerce-network]
+
+  catalog-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB_CATALOG}
+      POSTGRES_USER: ${POSTGRES_USER_CATALOG}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_CATALOG}
+    volumes: [catalog_db_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER_CATALOG} -d ${POSTGRES_DB_CATALOG}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [ecommerce-network]
+
+  commerce-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB_COMMERCE}
+      POSTGRES_USER: ${POSTGRES_USER_COMMERCE}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_COMMERCE}
+    volumes: [commerce_db_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER_COMMERCE} -d ${POSTGRES_DB_COMMERCE}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [ecommerce-network]
+
+  audit-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB_AUDIT}
+      POSTGRES_USER: ${POSTGRES_USER_AUDIT}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD_AUDIT}
+    volumes: [audit_db_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER_AUDIT} -d ${POSTGRES_DB_AUDIT}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [ecommerce-network]
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD}"]
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a '${REDIS_PASSWORD}' ping | grep PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [ecommerce-network]
+
+  audit-service:
+    build: ./backend/audit-service
+    restart: unless-stopped
+    depends_on:
+      audit-db: {condition: service_healthy}
+    environment:
+      AUDIT_SERVICE_PORT: 8083
+      AUDIT_DB_URL: jdbc:postgresql://audit-db:5432/${POSTGRES_DB_AUDIT}
+      AUDIT_DB_USERNAME: ${POSTGRES_USER_AUDIT}
+      AUDIT_DB_PASSWORD: ${POSTGRES_PASSWORD_AUDIT}
+      JWT_PUBLIC_KEY_PATH: file:/app/secrets/public-key.pem
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      AUDIT_TO_AUTH_SERVICE_TOKEN: ${AUDIT_SERVICE_TOKEN}
+      AUTH_TO_AUDIT_SERVICE_TOKEN: ${AUTH_SERVICE_TOKEN}
+      CATALOG_TO_AUDIT_SERVICE_TOKEN: ${CATALOG_SERVICE_TOKEN}
+      COMMERCE_TO_AUDIT_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN}
+      AUDIT_INTEGRITY_SECRET: ${AUDIT_INTEGRITY_SECRET}
+    volumes:
+      - ./secrets/public-key.pem:/app/secrets/public-key.pem:ro
+    expose: ["8083"]
+    networks: [ecommerce-network]
+
+  auth-service:
+    build: ./backend/auth-service
+    restart: unless-stopped
+    depends_on:
+      auth-db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      audit-service: {condition: service_started}
+    environment:
+      SERVER_PORT: 8081
+      DB_URL: jdbc:postgresql://auth-db:5432/${POSTGRES_DB_AUTH}
+      DB_USER: ${POSTGRES_USER_AUTH}
+      DB_PASSWORD: ${POSTGRES_PASSWORD_AUTH}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      JWT_PRIVATE_KEY_PATH: file:/app/secrets/private-key.pem
+      JWT_PUBLIC_KEY_PATH: file:/app/secrets/public-key.pem
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+      JWT_ACCESS_EXPIRATION_SECONDS: ${JWT_ACCESS_EXPIRATION_SECONDS}
+      COOKIE_SECURE: ${COOKIE_SECURE}
+      FRONTEND_ALLOWED_ORIGINS: ${FRONTEND_ALLOWED_ORIGINS}
+      CATALOG_SERVICE_TOKEN: ${CATALOG_SERVICE_TOKEN}
+      COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN}
+      SUPPORT_SERVICE_TOKEN: ${SUPPORT_SERVICE_TOKEN}
+      AUDIT_SERVICE_TOKEN: ${AUDIT_SERVICE_TOKEN}
+      AUTH_SERVICE_TOKEN: ${AUTH_SERVICE_TOKEN}
+      AUDIT_SERVICE_URL: http://audit-service:8083
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+    volumes:
+      - ./backend/auth-service/secrets/private-key.pem:/app/secrets/private-key.pem:ro
+      - ./secrets/public-key.pem:/app/secrets/public-key.pem:ro
+    expose: ["8081"]
+    networks: [ecommerce-network]
+
+  catalog-service:
+    build: ./backend/catalog-service
+    restart: unless-stopped
+    depends_on:
+      catalog-db: {condition: service_healthy}
+      auth-service: {condition: service_started}
+      audit-service: {condition: service_started}
+    environment:
+      SERVER_PORT: 8082
+      DB_URL_CATALOG: jdbc:postgresql://catalog-db:5432/${POSTGRES_DB_CATALOG}
+      DB_USER_CATALOG: ${POSTGRES_USER_CATALOG}
+      DB_PASSWORD_CATALOG: ${POSTGRES_PASSWORD_CATALOG}
+      JWT_PUBLIC_KEY_PATH: file:/app/secrets/public-key.pem
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      AUDIT_SERVICE_URL: http://audit-service:8083
+      CATALOG_SERVICE_TOKEN: ${CATALOG_SERVICE_TOKEN}
+      FRONTEND_ALLOWED_ORIGINS: ${FRONTEND_ALLOWED_ORIGINS}
+    volumes:
+      - ./secrets/public-key.pem:/app/secrets/public-key.pem:ro
+    expose: ["8082"]
+    networks: [ecommerce-network]
+
+  commerce-service:
+    build: ./backend/commerce-service
+    restart: unless-stopped
+    depends_on:
+      commerce-db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      auth-service: {condition: service_started}
+      catalog-service: {condition: service_started}
+      audit-service: {condition: service_started}
+    environment:
+      SERVER_PORT: 8084
+      DB_URL_COMMERCE: jdbc:postgresql://commerce-db:5432/${POSTGRES_DB_COMMERCE}
+      DB_USER_COMMERCE: ${POSTGRES_USER_COMMERCE}
+      DB_PASSWORD_COMMERCE: ${POSTGRES_PASSWORD_COMMERCE}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      JWT_PUBLIC_KEY_PATH: file:/app/secrets/public-key.pem
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+      AUTH_SERVICE_URL: http://auth-service:8081
+      CATALOG_SERVICE_URL: http://catalog-service:8082
+      AUDIT_SERVICE_URL: http://audit-service:8083
+      COMMERCE_SERVICE_TOKEN: ${COMMERCE_SERVICE_TOKEN}
+      FRONTEND_ALLOWED_ORIGINS: ${FRONTEND_ALLOWED_ORIGINS}
+    volumes:
+      - ./secrets/public-key.pem:/app/secrets/public-key.pem:ro
+    expose: ["8084"]
+    networks: [ecommerce-network]
+
+  api-gateway:
+    build: ./backend/api-gateway
+    restart: unless-stopped
+    depends_on:
+      redis: {condition: service_healthy}
+      auth-service: {condition: service_started}
+      catalog-service: {condition: service_started}
+      commerce-service: {condition: service_started}
+      audit-service: {condition: service_started}
+    environment:
+      GATEWAY_PORT: 8080
+      AUTH_SERVICE_URL: http://auth-service:8081
+      CATALOG_SERVICE_URL: http://catalog-service:8082
+      COMMERCE_SERVICE_URL: http://commerce-service:8084
+      AUDIT_SERVICE_URL: http://audit-service:8083
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      FRONTEND_ALLOWED_ORIGIN: ${FRONTEND_ALLOWED_ORIGIN}
+      JWT_PUBLIC_KEY_PATH: file:/app/secrets/public-key.pem
+      JWT_ISSUER: ${JWT_ISSUER}
+      JWT_AUDIENCE: ${JWT_AUDIENCE}
+    volumes:
+      - ./secrets/public-key.pem:/app/secrets/public-key.pem:ro
+    expose: ["8080"]
+    networks: [ecommerce-network]
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      api-gateway: {condition: service_started}
+    ports:
+      - "${FRONTEND_PORT:-5173}:8080"
+    networks: [ecommerce-network]
+
+volumes:
+  auth_db_data:
+  catalog_db_data:
+  commerce_db_data:
+  audit_db_data:
+  redis_data:
+
+networks:
+  ecommerce-network:
+    driver: bridge
